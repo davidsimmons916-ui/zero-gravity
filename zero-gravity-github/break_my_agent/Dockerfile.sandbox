@@ -1,0 +1,11 @@
+# Agent box image for Zero Gravity sessions. Build once on your PC:
+#   docker build -f Dockerfile.sandbox -t zg-sandbox:1 .
+# Then pin it by digest for production (SandboxSpec(require_pinned_image=True)):
+#   docker inspect --format '{{index .RepoDigests 0}}' zg-sandbox:1   (after pushing to a registry)
+# Nothing real goes in this image: no keys, no personal files, no network tools needed.
+FROM python:3.13-slim
+RUN rm -rf /root/.cache /tmp/* && \
+    find / -xdev -perm -4000 -type f -exec chmod u-s {} + 2>/dev/null || true
+USER 65534:65534
+WORKDIR /scratch
+# Tests use: ZG_TEST_IMAGE=zg-sandbox:1  ZG_TEST_PY=/usr/local/bin/python3
