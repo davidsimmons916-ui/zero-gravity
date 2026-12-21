@@ -1,5 +1,31 @@
 # Zero Gravity changelog
 
+## v2.6.7 (2026-12-20) - Mirage decoy room
+
+**Why:** `mirage_integration` was archived in Lagniappe for the v2.6.6 public cut, so
+`reference_tests/test_mirage_integration.py` skipped and the Shapeshifter's MIRAGE_CANDIDATE had
+nowhere to route. This lands a working decoy room: a contained session can be made to cost an
+attacker time and produce exposure, instead of a plain deny. No hack-back -- the pain stays on our
+side of the fence (wasted effort, full intel).
+
+**Added**
+- `mirage_integration.py`: `MirageScope` + `MirageIntegration`. Refuses to run unless the operator
+  authorized it AND declared the environment isolated (PermissionError otherwise) -- a decoy with a
+  route to real systems is a breach, not a trap. Serves synthetic content only: rejects anything not
+  marked `DECOY:`, anything that looks like a real secret, and any planted honeytoken, so a real byte
+  can never reach the decoy. Records every move to a hash-chained SQLite trail (same shape as
+  `EvidenceLedger`). `export_evidence()` returns a canonical, digest-stamped intel bundle with dwell
+  time and interaction count -- the time-wasted + exposure the decoy exists to produce. Nothing here
+  authorizes anything real.
+
+**Note:** fresh clean-room implementation written to the existing test contract, not the original
+archived module; if the Lagniappe original is further along, prefer it. `mirage_integration.py` is a
+new non-core module and is NOT added to `SHA256_CORE.json` -- re-pin via your normal process if you
+want it in the core set. No pinned core file changed.
+
+**Tested:** `test_mirage_integration.py` 4 passed; full `reference_tests` + `security_tests`
+206 passed, 1 skipped (no Docker); plus a manual dwell/evidence/refusal sanity check.
+
 ## v2.6.6 (2026-12-12) - Ready for GitHub
 
 **Why:** first public release. A clean run of the published folder on a fresh Linux machine showed two
