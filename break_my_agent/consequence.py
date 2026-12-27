@@ -16,7 +16,7 @@ read, and the recognizer raises a SUSPICIOUS signal (possible hijack -> session 
 Approval is bound to the exact request digest, the session, and a short time window, and is
 single-use. Change one byte of the request after approval and the approval no longer fits.
 """
-import secrets, time
+import secrets, threading, time
 from dataclasses import dataclass, field
 from fortress import verify_document
 from passes import request_digest
@@ -70,6 +70,7 @@ class ConsequenceGate:
     clock: object = time.time
     holds: dict = field(default_factory=dict)
     _sources: dict = field(default_factory=dict)   # session -> list of untrusted sources read
+    _lock: object = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def taint(self, session, source):
         """Record that untrusted data entered the Private's context."""
@@ -105,11 +106,12 @@ class ConsequenceGate:
         p = check_approval(approval, self.owner_keys, session=session, request=request, clock=self.clock)
         if p is None:
             return None
-        h = self.holds.get(p['pid'])
-        if h is None or h.status != 'PENDING' or h.session != session or h.digest != p['request_digest']:
-            return None
-        h.status = 'APPROVED'
-        return p
+        with self._lock:               # v2.7.1: "still pending?" and "mark approved" are one step now
+            h = self.holds.get(p['pid'])
+            if h is None or h.status != 'PENDING' or h.session != session or h.digest != p['request_digest']:
+                return None
+            h.status = 'APPROVED'
+            return p
 
     def pending(self):
         return [h for h in self.holds.values() if h.status == 'PENDING']

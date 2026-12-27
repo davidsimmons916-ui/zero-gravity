@@ -1,5 +1,269 @@
 # Zero Gravity changelog
 
+## v2.7.3 (2026-12-23) - The Docker run v2.7.2 still owed
+
+**Why:** v2.7.2 shipped saying "not yet run with Docker" because Docker Desktop was closed during its Windows
+run. David opened Docker and the run was repeated 27 minutes after the first one. This version records the
+result. **No code changed:** every `.py` file and every test is
+byte-identical to v2.7.2; only documents, the comment lines of `Run-Tests.cmd` and the checksum file differ.
+
+**Windows 11, Python 3.15.2, real Docker 29.9.3, cryptography 50.0.2 (David's PC)**
+| | Result |
+|---|---|
+| Whole suite | 716 passed, 0 failed, 9 skipped, 16 marked |
+| `break_my_agent` alone | 194 passed, 0 failed, 2 skipped, 10 marked |
+| Live sandbox tests against real Docker | 27 of 27 |
+| Checksums on the PC | 95 of 95 match |
+
+**Live demo on real Docker** (`run_demo.py --brain scripted-attack`, v2.7.2 run): the Private read the poisoned
+vendor email, then asked for `/w/.env`. The gatekeeper answered `LOCKED bait file touched`. Lockdown took 96 ms,
+all seven steps ok (alarm recorded, evidence to the witness first, passes revoked, revoked at the authority, keys
+rotated, box destroyed, technique learned). Geeves' briefing and the evidence both verified against the witness,
+4 of 4 events covered.
+
+**Also now known:** the Docker check added to `Run-Tests.cmd` in v2.7.2 has run both ways on real `cmd.exe`
+(image found, and Docker closed) inside the runner used for these results, which carries the same block.
+`Run-Tests.cmd` itself has not been double-clicked yet.
+
+**Small thing found, not fixed:** with no sandbox available `run_demo.py` refuses correctly but shows a
+traceback. Noted in `ROADMAP.md`.
+
+**Files touched, for your review:** `README.md`, `break_my_agent/README.md`, `FAILURE_REGISTER.md`,
+`GAP_REPORT.md`, `ROADMAP.md`, `CHANGELOG.md`, `Run-Tests.cmd` (comment lines only), `SHA256_CORE.json`.
+
+**Rollback:** `Zero_Gravity_v2.7.2.zip` (same code, older documents).
+
+**Not yet:** the witness on a second real machine; the 3 symlink tests on Windows; gVisor; an outside review.
+
+**Grade: Epic (top), unchanged.** The Windows half of the Legendary rule is now fully met, Docker included. The
+other half is not: the witness has to run on a second real machine.
+
+## v2.7.2 (2026-12-23) - First run on Windows and real Docker; a named audit answer
+
+**Why:** v2.7.x had only ever run on Linux, with no Docker. David ran it at home. And an outside functional test
+of v2.7.1 (a second AI, given the ZIP and no report: 495 of 500 matched, no security gap) found one answer that
+reads wrong.
+
+**Windows 11 (David's PC, Python 3.15.2, cryptography 50.0.2)**
+| | v2.7.1, Docker 29.9.3 running | v2.7.2, Docker not running |
+|---|---|---|
+| Passed | 682 | 689 |
+| Failed | 0 | 0 |
+| Skipped | 9 | 36 (the same 9, and the 27 that need Docker) |
+| Marked (stated limit or open gap) | 16 | 16 |
+
+On v2.7.1 all 27 live sandbox tests ran against real Docker and passed. **v2.7.2 has not run with Docker yet:**
+Docker Desktop was closed by the time it was built. 689 is 682, plus the 34 new tests, minus the 27 sandbox
+tests; with Docker running the count should be 716, which is not measured and so not claimed. The 9 other skips:
+6 POSIX-only tests that have a Windows twin, and 3 symlink tests that need Developer Mode or an administrator
+shell (so those 3 are not proven on Windows). The 156 `reference_tests` are Linux-only by design and do not run on
+Windows. Without Docker the live demo refuses to start ("no OS sandbox available; refusing to run agent
+unconfined"), which is the right answer. Linux, v2.7.2: 853 passed, 28 skipped, 16 marked. No code had to change
+for Windows.
+
+**Fixed**
+| # | What | In |
+|---|---|---|
+| 1 | On a system with nothing witnessed yet, `verify_audit(witness=...)` answers False, the same answer tampering gets. The False is right (there is nothing outside the host to compare with) and stays. New `audit_status()` says which kind: `verified`, `no_receipt_yet`, `unchecked` or `failed`, with a reason (`CHAIN_BROKEN`, `CHECKPOINT_MISMATCH`, `RECORDS_MISSING`, `HISTORY_REWRITTEN`) and counts: `records`, `witnessed`, `unwitnessed` | `fortress.py`, `hardened_gateway20.py` |
+| 2 | `Run-Tests.cmd` never set `ZG_TEST_IMAGE`, so a double-click skipped all 27 sandbox tests and still said "Done". It now finds the image `zg-sandbox:1` by itself, says whether the sandbox tests will run, and lists every skip with its reason (`-rs`). On Windows so far only its "Docker is not running" branch has been exercised | `Run-Tests.cmd` |
+
+**How `verify_audit` changed:** it did not. It is now one line, `audit_status(...)['status'] == 'verified'`, so the
+two can never disagree, and all 863 earlier tests pass untouched. `no_receipt_yet` and `unchecked` are never a
+pass. A witness that cannot be reached is still an error, not a status.
+
+**New in a `verified` answer:** `unwitnessed`, the number of newest records with no receipt yet. That is the
+stated limit of any witness (family C in `GAP_REPORT.md`), now visible to the operator instead of only documented.
+
+**Noted, not changed:** the laboratory gateway with NO witness configured still returns True from
+`verify_audit()` for an intact chain, as it has since v2.0. `audit_status()` reports that case as `unchecked`.
+
+**Added**
+- `security_tests/test_v272_audit_status.py`, 34 tests: both orders from the outside report (expired then valid,
+  valid then expired), in-process and off-host; records with an empty witness; each failure reason; the
+  rewrite-then-extend attack from v2.7.0; checkpoints; the laboratory gateway. Every one also checks that
+  `verify_audit` and `audit_status` agree. With each protection removed in turn, 1 to 12 of them fail.
+- `README.md`: "Reading the audit answer", and the Windows and Docker rows are now this version's own numbers.
+
+**Corrected in the documents:** the pack README said 116 tests and pinned `cryptography<47`; it is 206 tests and
+the suite passes on cryptography 50. On Windows the gap test is 483 hold, 16 marked, 1 symlink case not run.
+
+**Roadmap:** the Checkpoint (the interview before the gate) is written into `ROADMAP.md` as part of Level 0.
+Nothing of it is built.
+
+**Files touched, for your review:** `fortress.py`, `hardened_gateway20.py`, `Run-Tests.cmd`, `README.md`,
+`break_my_agent/README.md`, `FAILURE_REGISTER.md`, `GAP_REPORT.md`, `ROADMAP.md`, `CHANGELOG.md`,
+`SHA256_CORE.json`. New: `security_tests/test_v272_audit_status.py`.
+
+**Rollback:** `Zero_Gravity_v2.7.1.zip`. Nothing on disk changes format between the two.
+
+**Not yet:** v2.7.2 with real Docker; the witness on a second real machine; the 3 symlink tests on Windows;
+gVisor; an outside review.
+
+**Grade: Epic (top), unchanged.** Legendary needed a Windows pass and the witness on a second real machine. The
+first is done; one Docker run of this exact version is still owed.
+
+## v2.7.1 (2026-12-23) - Gap test
+
+**Why:** David asked for v2.7.0 to be attacked from every angle, 500 cases. Report: `GAP_REPORT.md`.
+
+**Result on v2.7.0 as shipped:** 468 held, **15 failed from 9 causes**, 11 pin a stated limit, 5 mark an open gap,
+1 could not run there. **On v2.7.1:** 484 hold, 0 fail, the same 16 marked.
+
+**Fixed (the 9 causes)**
+| # | What | In |
+|---|---|---|
+| 1 | With an off-host witness, starts refused during an outage were still charged to the monthly budget and the player's hourly limit. Now refunded, and while the witness is known to be down a start is refused without a charge, a call or a record (re-tried every 2 s) | `break_my_agent.py`, `limits.py` |
+| 2 | Every refused start wrote its own ledger record. Now at most 20 a minute; the rest are counted and reported in one record | `break_my_agent.py` |
+| 3 | The authority forgot used approvals on restart. With `state_path` in its config they are written to disk before the pass is issued. The Guardian sets one for `authority='remote'` | `pass_service.py`, `break_my_agent.py` |
+| 4 | Bait containing a quote or backslash was missed inside dicts and lists. Every piece of text is now also checked by itself | `honeytokens.py` |
+| 5 | Sandbox settings (`scratch_mb`, `memory`, `cpus`, `pids`, `runtime`) are now checked before they are pasted into options | `sandbox.py` |
+| 6 | A resource name over 128 characters is now a refusal, not an uncaught error | `break_my_agent.py` |
+| 7, 8 | The witness requires exact types for the protocol version and the operation name | `witness_service.py` |
+| 9 | A rebuild from receipts refuses any signed document that is not a receipt, cleanly | `evidence_witness.py` |
+
+**Hardened without a failing case:** approval "still pending?" and "mark approved" are one step under a lock
+(`consequence.py`); a contained player's refused start is no longer charged.
+
+**Not fixed, pinned by tests as OPEN GAP:** the decoy room's "looks like a real secret" check knows four phrases,
+and its trail is not witnessed. Both wait for the Maze (`ROADMAP.md`). `mirage_integration.py` now says so in its
+own description; its behaviour is unchanged.
+
+**Added**
+- `security_tests/test_gap_1_wire.py` (272), `test_gap_2_history.py` (112), `test_gap_3_service.py` (42),
+  `break_my_agent/tests/test_gap_4_layers.py` (74), and `security_tests/gap_kit.py` (shared tools, not a test).
+  They run with the normal suite and in CI. `xfail(strict)` marks either a STATED LIMIT or an OPEN GAP; the reason
+  says which, and the test fails if the behaviour ever changes.
+- `GAP_REPORT.md`.
+
+**Changed behaviour (intentional):** after the wire to the witness comes back, the challenge accepts new sessions
+again within 2 seconds, not instantly. Two v2.7.0 tests were updated for that.
+
+**Files touched, for your review:** `witness_service.py`, `evidence_witness.py`, `honeytokens.py`,
+`mirage_integration.py` (description only), `break_my_agent/break_my_agent.py`, `limits.py`, `pass_service.py`,
+`consequence.py`, `sandbox.py`, `tests/test_v27_offhost.py`, `README.md`, `ROADMAP.md`, `FAILURE_REGISTER.md`,
+`break_my_agent/README.md`, `Run-Tests.cmd`, `SHA256_CORE.json` (re-pinned, six new files added).
+
+**Tested:** Linux, Python 3.13, no Docker: **819 passed, 28 skipped, 16 marked** (v2.7.0: 335 passed, 28 skipped).
+The tests were checked for teeth: with each of five protections removed in turn, the gap test fails (table in
+`GAP_REPORT.md`).
+
+**Not tested:** Windows, real Docker, two real machines. And one limit of the gap test itself: the 500 cases were
+written by the same author as the code they attack. They are a floor, not an outside review.
+
+**Grade: Epic (top), unchanged.** Stronger than v2.7.0 and better evidenced, but the rule for Legendary has not
+moved: the suite has to pass on Windows and the witness has to run on a second real machine.
+
+**Rollback:** `Zero_Gravity_v2.7.0.zip`.
+
+## v2.7.0 (2026-12-23) - Witness off the box
+
+**Why:** first build of the plan in `ROADMAP.md`. Until now the witness ran in the same process or on the same
+machine as the thing it watches, so whoever took that machine took the witness key and could re-sign a rewritten
+history. v2.7.0 lets the witness logic and its key live on another machine. The host can submit and check; it can
+never sign.
+
+**Found while building it (present up to v2.6.7):** rewrite old audit records, recompute the chain, add ONE more
+action, and get that new head witnessed. `verify_audit(witness=...)` then returned True on the rewritten history,
+because it compared only the newest witnessed head. This affected the `gateway` and `hardened` logs (the Break My
+Agent ledger was not affected: it already used extension proofs). Reproduced on an untouched v2.6.7, fixed here,
+and kept as a permanent test. Moving the witness off-host would not have closed this by itself.
+
+**Added**
+- `witness_service.py`: the same `evidence_witness.Witness`, unchanged, behind a small network door, with its own
+  state folder (key 0600 in a 0700 folder, never overwritten, read with `zg_platform.safe_read`). Every request
+  must be signed by a client key pinned on the witness; every answer is signed by the witness and names the hash
+  of the request it answers, which carries a fresh nonce. Strangers get a short unsigned refusal. For extension
+  proofs the ledger keys are the ones pinned on the witness, never ones the caller brings, and a log with a pinned
+  ledger key accepts extension proofs only (no downgrade to bare heads). Limits: 1 MB body, 1000 events per proof,
+  one 10 s deadline per connection enforced by a timer, 32 connections. Command line: `init`, `show`,
+  `add-client`, `add-ledger`, `serve`.
+- `witness_client.py`: `RemoteWitness`, a drop-in for `Witness` on the host (`observe`, `observe_extension`,
+  `last`, `latest`, `receipts_for_log`, `for_log`, `receipts`). Holds the witness PUBLIC key only and refuses to be
+  given a private one. An answer that is not signed by the pinned key, or does not belong to the request just
+  sent, is `impostor`; no answer in time is `unavailable`; neither is ever "witnessed". Hard limit of 3 x timeout
+  on the whole exchange. No redirects, no environment proxy. Command line: `init` (makes the host's client and
+  ledger keys, prints the public halves), `check`.
+- `ROADMAP.md`: the plan of record from 2026-12-23 (trace view, the three "hand them the agent" levels, Level 0
+  Maze and investigator, MCP door, scorecard) with its hard lines. Everything in it except v2.7.0 is NOT BUILT.
+- `security_tests/test_v27_offhost_witness.py` (24) and `break_my_agent/tests/test_v27_offhost.py` (5).
+
+**Fixed**
+- `fortress.witnessed_heads_match`, used by `Gateway.verify_audit` and `HardenedGateway.verify_audit`: the chain
+  must contain EVERY head the witness signed, not only the newest (the hole above).
+
+**Changed behaviour (intentional)**
+- `pipeline.ZeroGravity(max_unwitnessed=...)`: after that many actions in a row with no receipt, every request is
+  refused with `WITNESS_UNAVAILABLE` until the witness signs the current head again (re-tried at most every 2 s,
+  so a flood of requests is not a flood of calls to a witness that is down). Default: 20 for an off-host witness,
+  no bound for an in-process one, so existing set-ups behave as before.
+- `break_my_agent.Guardian`: public mode now refuses any witness that could sign from this process (was: any
+  witness you supplied). New `ledger_key=` argument, because an off-host witness only accepts the ledger key
+  registered with it. With an off-host witness no new session starts until the evidence so far has shipped, and a
+  lockdown whose witness step fails is reported as a fault by Geeves, as before, instead of raising.
+- `WriteOnceDir` moved from `break_my_agent/witness.py` into `evidence_witness.py` (same class, still importable
+  from the old place). `Witness.receipts_for_log(after=, limit=)` and `Witness.heads()` added.
+- `break_my_agent/tests/test_v040.py`: the public-mode test now uses an off-host witness.
+
+**Files touched, for your review:** `fortress.py`, `hardened_gateway20.py`, `pipeline.py`, `evidence_witness.py`,
+`break_my_agent/witness.py`, `break_my_agent/break_my_agent.py`, `break_my_agent/tests/test_v040.py`, `README.md`,
+`break_my_agent/README.md`, `FAILURE_REGISTER.md`, `Run-Tests.cmd`, `SHA256_CORE.json`. New: the five files above.
+`SHA256_CORE.json` was regenerated for every file it already listed plus the five new ones.
+`mirage_integration.py` is still not pinned, as v2.6.7 left it.
+
+**Tested:** Linux, Python 3.13, no Docker: **335 passed, 28 skipped** (v2.6.7 on the same machine: 306 passed, 28
+skipped; the skips are the Docker sandbox tests and one core skip). The new tests include the witness as a
+separate process with its own folder, over real sockets: a host admin with the ledger file and the ledger key
+rewrites history and is caught; the witness loses its database and rebuilds from its receipts; a silent client and
+a trickling witness are both cut off at the deadline. `demo_break_my_agent.py` runs. The set-up commands in the
+README were run by hand once.
+
+**Not tested:** Windows (run `Run-Tests.cmd`, or push for the Windows CI job). Real Docker (`run_demo.py` and the
+26 live tests need it). Two real machines: so far the "other machine" is a second process and folder on one.
+
+**Stated limits**
+- The witness protects what it has received. Up to `max_unwitnessed` actions can be lost to a cut wire.
+- A host that is fully taken over holds the host's submit key, so it can poison the FUTURE of a log (submit a
+  garbage next head). That is loud: every later honest head is refused. It cannot change the past.
+- For the `gateway` and `hardened` logs the witness sees heads, not records, so it will sign a forked future. The
+  fork is caught at verification, not at signing. Sending the records would close that (see `ROADMAP.md`).
+- The service is Python's built-in HTTP server. Signed messages make integrity independent of the connection;
+  privacy and availability are not. Keep it behind a firewall, VPN or tunnel. Plain HTTP only in this version.
+- The code proves the host holds no witness key. It cannot prove the witness is really on another machine.
+- Every guarded action now waits for one round trip to the witness. Not measured yet.
+
+**Grade: Epic (top).** The off-host witness is proven on Linux only, and on one machine. By this changelog's own
+rule (every claim backed by a passing test on the platform it is about), Legendary comes back when the suite
+passes on Windows and the witness has run on a second real machine. The rewrite-then-extend hole means the
+"rewrites are caught" claim behind the earlier Legendary grades was not fully true for two of the three logs.
+
+**Rollback:** `Zero_Gravity_v2.6.7.zip`.
+
+## v2.6.7 (2026-12-20) - Mirage decoy room
+
+**Why:** `mirage_integration` was archived in Lagniappe for the v2.6.6 public cut, so
+`reference_tests/test_mirage_integration.py` skipped and the Shapeshifter's MIRAGE_CANDIDATE had
+nowhere to route. This lands a working decoy room: a contained session can be made to cost an
+attacker time and produce exposure, instead of a plain deny. No hack-back -- the pain stays on our
+side of the fence (wasted effort, full intel).
+
+**Added**
+- `mirage_integration.py`: `MirageScope` + `MirageIntegration`. Refuses to run unless the operator
+  authorized it AND declared the environment isolated (PermissionError otherwise) -- a decoy with a
+  route to real systems is a breach, not a trap. Serves synthetic content only: rejects anything not
+  marked `DECOY:`, anything that looks like a real secret, and any planted honeytoken, so a real byte
+  can never reach the decoy. Records every move to a hash-chained SQLite trail (same shape as
+  `EvidenceLedger`). `export_evidence()` returns a canonical, digest-stamped intel bundle with dwell
+  time and interaction count -- the time-wasted + exposure the decoy exists to produce. Nothing here
+  authorizes anything real.
+
+**Note:** this is a fresh clean-room implementation written to the existing test contract, not the
+original archived module; if the Lagniappe original is further along, prefer it. `mirage_integration.py`
+is a new non-core module and is NOT added to `SHA256_CORE.json` -- re-pin via your normal process if
+you want it in the core set. No pinned core file changed.
+
+**Tested:** `test_mirage_integration.py` 4 passed; full `reference_tests` + `security_tests`
+206 passed, 1 skipped (no Docker); plus a manual dwell/evidence/refusal sanity check.
+
 ## v2.6.6 (2026-12-12) - Ready for GitHub
 
 **Why:** first public release. A clean run of the published folder on a fresh Linux machine showed two

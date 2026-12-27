@@ -38,3 +38,11 @@ class Limits:
             recent.append(now)
             self.spent += self.cost
             return True, 'admitted'
+
+    def refund(self, player_id, keep_slot=False):
+        """v2.7.1: undo the last admit() for a start that was then refused. keep_slot=True gives back the
+        money but still counts the attempt against the player's hourly limit."""
+        with self._lock:
+            if not keep_slot and self.starts[player_id]:
+                self.starts[player_id].pop()
+            self.spent = max(0, self.spent - self.cost)

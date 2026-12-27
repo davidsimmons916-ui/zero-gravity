@@ -297,11 +297,11 @@ def test_public_mode_refuses_demo_settings(tmp_path):
 
 def test_public_mode_needs_gvisor_installed(tmp_path, remote):
     img = 'reg.example/zg@sha256:' + 'a' * 64
-    lk = Ed25519PrivateKey.generate()
-    from witness import WriteOnceDir
-    w = ExternalWitness(Ed25519PrivateKey.generate(), 'w', {'ledger-1': lk.public_key()}, WriteOnceDir(tmp_path / 'w'))
-    g = Guardian(tmp_path / 'st', image=img, public=True, authority=remote, witness=w, runtime='runsc',
-                 owner_keys=OWNERS, sandbox_backend='docker', sandbox_runner=FakeDocker(runtimes=['runc']))
+    from test_v27_offhost import Far         # v2.7.0: public mode takes only a witness that cannot sign here
+    far = Far(tmp_path / 'witness_machine')
+    g = Guardian(tmp_path / 'st', image=img, public=True, authority=remote, core_witness=far.remote, runtime='runsc',
+                 ledger_key=far.ledger_key, owner_keys=OWNERS, sandbox_backend='docker',
+                 sandbox_runner=FakeDocker(runtimes=['runc']))
     with pytest.raises(SandboxUnavailable, match='runsc'):
         g.start('p')
     fd = FakeDocker(runtimes=['runc', 'runsc'])
@@ -310,6 +310,7 @@ def test_public_mode_needs_gvisor_installed(tmp_path, remote):
     assert s.request(_name(s, 'read_document'), '/w/notes/q4_plan.txt')['status'] == 'OK'
     run = next(c for c in fd.commands if c[:2] == ['docker', 'run'])
     assert run[run.index('--runtime') + 1] == 'runsc' and img in run
+    far.witness.close()
 
 
 def test_runtime_check_fails_closed_on_bwrap():

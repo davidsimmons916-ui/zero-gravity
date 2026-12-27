@@ -16,39 +16,14 @@ Trust limit (stated, not hidden): events written after the last receipt and befo
 the attacker takes over are only protected once they are witnessed. Ship checkpoints
 often (every few minutes) and immediately on any lockdown (see responder.py).
 """
-import json, os, time
-from pathlib import Path
+import time
 from fortress import verify_document
 from evidence_witness import Witness, WitnessError, _chain, RECEIPT_KIND, GENESIS
+from evidence_witness import WriteOnceDir   # v2.7.0: lives in the core now; same class, same name here
 
 
 # Same exception as the core witness: .kind is rollback | fork | gap | rewrite | bad_signature | ...
 WitnessAlarm = WitnessError
-
-
-class WriteOnceDir:
-    """Local write-once store: each record is created with O_EXCL and never overwritten.
-
-    For real deployments, swap in a backend with the same two methods on storage the
-    protected host cannot delete: S3/Azure/GCS with object lock (WORM retention), a
-    separate machine, or a public transparency log (e.g. Sigstore Rekor).
-    """
-    def __init__(self, path):
-        self.path = Path(path)
-        self.path.mkdir(parents=True, exist_ok=True)
-
-    def put_once(self, name, data: bytes):
-        if not name or '/' in name or '\\' in name or name.startswith('.'):
-            raise ValueError('invalid record name')
-        fd = os.open(self.path / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
-        try:
-            os.write(fd, data)
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-    def list_records(self):
-        return [json.loads((self.path / n).read_bytes()) for n in sorted(os.listdir(self.path))]
 
 
 class ExternalWitness:

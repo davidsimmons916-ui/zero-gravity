@@ -64,6 +64,51 @@ def verify_document(bundle, trusted_keys):
         return False
 
 
+def witnessed_heads_match(witness, heads):
+    """v2.7.0: the chain must still contain EVERY head the witness signed, not only the newest one.
+
+    Checking only the newest head missed this attack: rewrite old records, recompute the chain, add one more
+    record, and have that new head witnessed. The newest head then matches the rewritten chain. The older
+    receipts do not, so compare them all. heads = {seq: digest} of the chain being verified."""
+    receipts_for_log = getattr(witness, 'receipts_for_log', None)
+    if receipts_for_log is None:
+        return True                                   # a witness that keeps no receipts: newest-head check only
+    for receipt in receipts_for_log():
+        if not verify_document(receipt, witness.public_keys):
+            return False
+        p = receipt['payload']
+        if p['seq'] and heads.get(p['seq']) != p['digest']:
+            return False
+    return True
+
+
+AUDIT_VERIFIED, AUDIT_NO_RECEIPT_YET, AUDIT_UNCHECKED, AUDIT_FAILED = 'verified', 'no_receipt_yet', 'unchecked', 'failed'
+
+
+def audit_result(status, reason, records=None, witnessed=None):
+    """v2.7.2: one audit answer. records = records in the local chain; witnessed = newest sequence number the
+    witness has signed (0 = none yet); unwitnessed = records with no receipt. None = not known."""
+    return {'status': status, 'reason': reason, 'records': records, 'witnessed': witnessed,
+            'unwitnessed': None if records is None or witnessed is None else max(records - witnessed, 0)}
+
+
+def witness_status(witness, count, heads):
+    """v2.7.2: compare an intact chain (count records, heads = {seq: digest}) with what the witness signed.
+
+    'no_receipt_yet' is its own answer and it is NOT a pass: the witness holds no receipt for this log, so there
+    is nothing outside the host to compare with. A brand-new system looks like this (records = 0). So does a
+    host whose records nothing outside has ever vouched for (records > 0), and that one deserves a second look.
+    Raises WitnessError exactly where verify_audit always has (witness unreachable, impostor, corrupted)."""
+    seen = witness.latest()
+    if seen is None:
+        return audit_result(AUDIT_NO_RECEIPT_YET, 'NO_RECEIPT_YET', count, 0)
+    if seen['seq'] > count:
+        return audit_result(AUDIT_FAILED, 'RECORDS_MISSING', count, seen['seq'])
+    if (seen['seq'] and heads.get(seen['seq']) != seen['digest']) or not witnessed_heads_match(witness, heads):
+        return audit_result(AUDIT_FAILED, 'HISTORY_REWRITTEN', count, seen['seq'])
+    return audit_result(AUDIT_VERIFIED, 'VERIFIED', count, seen['seq'])
+
+
 def issue_token(private_key, key_id, principal, tenant, issuer, audience, ttl=DEFAULT_TOKEN_TTL, now=None,
                 *, uses=1, holder=None):
     """holder = {'uid': int, 'pid': int, 'start': int} binds the token to one process (C3)."""
@@ -345,23 +390,32 @@ class Gateway:
             heads[seq] = d
         return count, prev, heads
 
-    def verify_audit(self, checkpoint=None, audit_keys=None, *, witness=None):
-        """Chain must be intact; it must match the signed checkpoint if given, and it must contain the latest
-        head the external witness has seen (catches tail truncation and rewrites even with a fresh checkpoint)."""
+    def audit_status(self, checkpoint=None, audit_keys=None, *, witness=None):
+        """v2.7.2: what verify_audit found and why, as audit_result(...). status is one of:
+          'verified'        every check that was asked for passed
+          'no_receipt_yet'  chain intact, but the witness holds no receipt for this log yet. Not a pass.
+          'unchecked'       chain intact, but no checkpoint and no witness were given to compare with. Not a pass.
+          'failed'          chain broken, checkpoint mismatch, records missing, or history rewritten
+        A 'verified' answer still reports 'unwitnessed': the newest records that have no receipt yet, which
+        the witness cannot protect (the stated limit of any witness: GAP_REPORT.md, family C)."""
         chain = self._chain()
         if chain is None:
-            return False
+            return audit_result(AUDIT_FAILED, 'CHAIN_BROKEN')
         count, prev, heads = chain
         if checkpoint is not None:
             if not verify_document(checkpoint, audit_keys or {}) or checkpoint['payload'] != {'seq': count, 'digest': prev}:
-                return False
+                return audit_result(AUDIT_FAILED, 'CHECKPOINT_MISMATCH', count)
         if witness is not None:
-            seen = witness.latest()
-            if seen is None:
-                return False
-            if seen['seq'] > count or (seen['seq'] and heads.get(seen['seq']) != seen['digest']):
-                return False
-        return checkpoint is not None or witness is not None
+            return witness_status(witness, count, heads)
+        if checkpoint is None:
+            return audit_result(AUDIT_UNCHECKED, 'NOTHING_TO_CHECK_AGAINST', count)
+        return audit_result(AUDIT_VERIFIED, 'VERIFIED', count)
+
+    def verify_audit(self, checkpoint=None, audit_keys=None, *, witness=None):
+        """Chain must be intact; it must match the signed checkpoint if given, and it must contain every head
+        the external witness has seen (catches tail truncation and rewrites even with a fresh checkpoint).
+        True only when audit_status(...) says 'verified'; audit_status tells you why when it is not (v2.7.2)."""
+        return self.audit_status(checkpoint, audit_keys, witness=witness)['status'] == AUDIT_VERIFIED
 
     def close(self):
         self.db.close()

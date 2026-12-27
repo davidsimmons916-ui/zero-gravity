@@ -74,9 +74,26 @@ def _check_mount(m, allowed_root):
     return real
 
 
+def _check_limits(spec):
+    """v2.7.1: these settings are pasted into option strings (scratch_mb into the scratch mount's options,
+    where a stray ',exec' would undo 'noexec'). They come from the operator, not the agent, but a setting
+    that can change what a flag means is refused all the same."""
+    if type(spec.pids) is not int or not 1 <= spec.pids <= 4096:
+        raise ValueError('pids must be a whole number, 1 to 4096')
+    if type(spec.scratch_mb) is not int or not 1 <= spec.scratch_mb <= 65536:
+        raise ValueError('scratch_mb must be a whole number of megabytes')
+    if not isinstance(spec.memory, str) or not re.fullmatch(r'[1-9][0-9]{0,6}[kmg]', spec.memory):
+        raise ValueError("memory must look like '256m'")
+    if not isinstance(spec.cpus, str) or not re.fullmatch(r'[0-9]{1,3}(\.[0-9]{1,3})?', spec.cpus):
+        raise ValueError("cpus must look like '0.5'")
+    if not isinstance(spec.runtime, str) or (spec.runtime and not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{0,31}', spec.runtime)):
+        raise ValueError('runtime must be a plain name')
+
+
 def docker_command(spec, session_id, argv, group=''):
     if not SAFE_ID.match(session_id):
         raise ValueError('invalid session id')
+    _check_limits(spec)
     if not argv or any(not isinstance(a, str) for a in argv):
         raise ValueError('argv must be a non-empty list of strings')
     if spec.require_pinned_image and '@sha256:' not in spec.image:

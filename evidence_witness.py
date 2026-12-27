@@ -22,13 +22,19 @@ break_my_agent.witness.audit_export) then requires each log to still contain its
   - rewriting history and recomputing the chain is caught (the digest at the witnessed sequence changes)
 An attacker would need to compromise both accounts (or both machines), and with an object-locked receipt store,
 the storage account as well.
+
+v2.7.0: to run this witness on ANOTHER MACHINE, wrap it in witness_service.WitnessService there and give the
+Zero Gravity host a witness_client.RemoteWitness. The host then holds only the witness PUBLIC key: it can submit
+heads and check receipts, but it can never sign one.
 """
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import threading
 import time
+from pathlib import Path
 
 from fortress import canonical, sign_document, verify_document
 
@@ -43,6 +49,31 @@ class WitnessError(Exception):
         super().__init__(message)
         self.kind = kind
         self.detail = message
+
+
+class WriteOnceDir:
+    """Local write-once receipt store: each record is created with O_EXCL and never overwritten.
+    (Moved here from break_my_agent/witness.py in v2.7.0 so the off-host witness service needs only the core.)
+
+    For real deployments, swap in a backend with the same two methods on storage the protected host cannot
+    delete: S3/Azure/GCS with object lock (WORM retention), a separate machine, or a public transparency log.
+    """
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.mkdir(parents=True, exist_ok=True)
+
+    def put_once(self, name, data: bytes):
+        if not name or '/' in name or '\\' in name or name.startswith('.'):
+            raise ValueError('invalid record name')
+        fd = os.open(self.path / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def list_records(self):
+        return [json.loads((self.path / n).read_bytes()) for n in sorted(os.listdir(self.path))]
 
 
 def _chain(events, start_prev, start_seq):
@@ -161,10 +192,25 @@ class Witness:
         p = signed['payload']
         return {'seq': p['seq'], 'digest': p['digest']}
 
-    def receipts_for_log(self):
+    def receipts_for_log(self, after=None, limit=None):
+        """Signed receipts for this log, oldest first. after/limit page through a long history (v2.7.0)."""
+        sql, args = 'SELECT signed FROM heads WHERE log=?', [self.log_name]
+        if after is not None:
+            sql += ' AND seq>?'; args.append(int(after))
+        sql += ' ORDER BY seq'
+        if limit is not None:
+            sql += ' LIMIT ?'; args.append(int(limit))
         with self._lock:
-            rows = self.db.execute('SELECT signed FROM heads WHERE log=? ORDER BY seq', (self.log_name,)).fetchall()
+            rows = self.db.execute(sql, args).fetchall()
         return [json.loads(r[0]) for r in rows]
+
+    def heads(self):
+        """{log: (seq, digest)} for the newest witnessed head of EVERY log this witness keeps (v2.7.0)."""
+        with self._lock:
+            rows = self.db.execute('SELECT h.log, h.seq, h.digest FROM heads h JOIN '
+                                   '(SELECT log, max(seq) AS top FROM heads GROUP BY log) t '
+                                   'ON h.log=t.log AND h.seq=t.top').fetchall()
+        return {log: (seq, digest) for log, seq, digest in rows}
 
     def _rebuild_from_receipts(self):
         """Database lost? Rebuild from the write-once receipts, trusting only our own signatures."""
@@ -172,6 +218,10 @@ class Witness:
             if not verify_document(rec, self.public_keys):
                 raise WitnessError('foreign or forged receipt in the store', 'corrupted')
             p = rec['payload']
+            # v2.7.1: our key also signs answers (witness_service). Only a real receipt may become a head.
+            if not isinstance(p, dict) or p.get('kind') != RECEIPT_KIND or type(p.get('seq')) is not int \
+                    or not isinstance(p.get('digest'), str) or not isinstance(p.get('log', ''), str):
+                raise WitnessError('a signed document in the store is not a receipt', 'corrupted')
             log = p.get('log', self.log_name)        # v0.4.0 pack receipts carried no log name
             self.db.execute('INSERT OR IGNORE INTO heads VALUES (?,?,?,?)', (log, p['seq'], p['digest'], canonical(rec).decode()))
 

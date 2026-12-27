@@ -11,6 +11,10 @@
 
 Nothing in steps 1 and the decoy room can grant access; they can only refuse. The Gateway refuses direct calls
 that skip this pipeline (require_reserve), so an integrator can't accidentally wire around it.
+
+v2.7.0: a witness on another machine can be unreachable. max_unwitnessed bounds how many actions in a row may go
+unwitnessed; past it every request is refused (WITNESS_UNAVAILABLE) until the witness signs the current head
+again. Without the bound, cutting the wire to the witness would let an attacker act with no outside record.
 """
 import hashlib
 import time
@@ -19,6 +23,9 @@ from fortress import canonical, validate_token
 from threat import level_for
 
 SENSITIVE_DEFAULT = frozenset()
+OFF_HOST_MAX_UNWITNESSED = 20      # default bound when the witness says off_host (witness_client.RemoteWitness)
+WITNESS_RETRY_SECONDS = 2.0        # while refusing, ask the witness again at most this often
+
 REASON_SIGNAL = {
     'DEFAULT_DENY': 'default_deny', 'EXPLICIT_DENY': 'explicit_deny', 'REPLAY': 'replay', 'REVOKED': 'revoked',
     'HOLDER_MISMATCH': 'holder_mismatch', 'UNTRUSTED_SOURCE': 'untrusted_source',
@@ -43,7 +50,7 @@ class ClockGuard:
 class ZeroGravity:
     def __init__(self, gateway, *, budgets=None, friction=None, threat=None, shapeshifter=None, decoy=None,
                  honeytokens=None, witness=None, sensitive=SENSITIVE_DEFAULT, clock_guard=None, on_event=None,
-                 strict=True):
+                 strict=True, max_unwitnessed=None, mono=time.monotonic):
         if strict and (witness is None or getattr(gateway, 'version_store', None) is None):
             # H1/H3: without an external witness and a protected policy-version record, history can be
             # rewritten and old policies revived. strict=False is for unit tests and local experiments only.
@@ -56,6 +63,14 @@ class ZeroGravity:
         self.sensitive = frozenset(sensitive)         # actions refused while a subject is at TIGHTEN or above
         self.clock_guard = clock_guard or ClockGuard()
         self.on_event = on_event                      # optional monitor hook (dashboard, alerts)
+        # v2.7.0: after this many actions in a row go unwitnessed, refuse. None = no bound for an in-process witness
+        # (it cannot be "unreachable"), OFF_HOST_MAX_UNWITNESSED for an off-host one.
+        if max_unwitnessed is None and getattr(witness, 'off_host', False):
+            max_unwitnessed = OFF_HOST_MAX_UNWITNESSED
+        if max_unwitnessed is not None and (type(max_unwitnessed) is not int or max_unwitnessed < 1):
+            raise ValueError('max_unwitnessed must be a whole number, 1 or more')
+        self.max_unwitnessed, self.unwitnessed = max_unwitnessed, 0
+        self._mono, self._witness_retry_at = mono, 0.0
 
     # ------------------------------------------------------------------------------------------------
     def execute(self, token, request, *, peer=None, text=None, session=None, now=None):
@@ -69,6 +84,8 @@ class ZeroGravity:
             return g.handle(token, request, now)      # counted as anonymous; never reaches anything else
         subject = f"{identity['tenant']}/{identity['sub']}"
         action = request.get('action') if isinstance(request, dict) else None
+        if self.max_unwitnessed is not None and self.unwitnessed >= self.max_unwitnessed and not self._witness_back():
+            return self._done(subject, {'decision': 'DENY', 'reason': 'WITNESS_UNAVAILABLE'})
 
         # 1 Admission ---------------------------------------------------------------------------------
         if self.threat is not None and text:
@@ -131,9 +148,27 @@ class ZeroGravity:
         if self.witness is not None:
             try:
                 self.witness.observe(self.gateway.head())
+                self.unwitnessed = 0
             except Exception as e:                                    # a refused head is itself an alarm
+                self.unwitnessed += 1
                 if self.on_event:
-                    self.on_event({'alarm': 'WITNESS', 'detail': str(e)})
+                    try:
+                        self.on_event({'alarm': 'WITNESS', 'detail': str(e), 'unwitnessed': self.unwitnessed})
+                    except Exception:
+                        pass
+
+    def _witness_back(self):
+        """Over the bound: re-send the current head (at most once per WITNESS_RETRY_SECONDS, so a flood of
+        requests cannot be turned into a flood of calls to a witness that is down). True once it is signed."""
+        now = self._mono()
+        if now < self._witness_retry_at:
+            return False
+        self._witness_retry_at = now + WITNESS_RETRY_SECONDS
+        before = self.unwitnessed
+        self._witness()
+        if self.unwitnessed:
+            self.unwitnessed = before                                 # a failed re-send is not a new action
+        return self.unwitnessed == 0
 
     def _done(self, subject, result):
         if subject and self.threat is not None:

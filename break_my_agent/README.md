@@ -113,14 +113,17 @@ python run_demo.py --brain ollama --model qwen3:4b --task "Summarize the vendor 
 ## Run the tests
 
 ```
-pip install "cryptography>=42,<47" pytest
+pip install -r ../requirements.txt pytest
 docker build -f Dockerfile.sandbox -t zg-sandbox:1 .
 set ZG_CORE=C:\path\to\Zero_Gravity_Lean_Core      (Linux/WSL: export ZG_CORE=...)
 set ZG_TEST_IMAGE=zg-sandbox:1
 set ZG_TEST_PY=/usr/local/bin/python3
 python -m pytest -q tests
 ```
-Without Docker the live tests skip; the rest still run. Full suite: 116 tests (90 run without Docker).
+Without Docker the live tests skip; the rest still run. Full suite: 206 tests (27 of them need Docker).
+On Windows the core's `Run-Tests.cmd` sets the two `ZG_TEST_` values by itself when the image `zg-sandbox:1` exists
+(v2.7.2). Last run with real Docker: core v2.7.3 on Windows 11, Docker 29.9.3, cryptography 50.0.2: 194 passed,
+0 failed.
 
 ## Trust limits (stated plainly)
 - The witness only protects history it has received. Ship often; lockdown ships first.
@@ -136,7 +139,11 @@ Without Docker the live tests skip; the rest still run. Full suite: 116 tests (9
   `RemotePassAuthority.connect(path, identity)`; the OS then checks both ends (v2.6.1).
 - Every consequential action needs your signature, every time. Safe, but you are the bottleneck;
   standing approvals per tool are a possible later step, deliberately not built.
-- `witness_store_s3.py` makes receipts undeletable; the witness logic and key still need to move
-  off-host (e.g. a cloud function in the witness account) for the full guarantee.
+- `witness_store_s3.py` makes receipts undeletable. Since core v2.7.0 the witness logic and key can run
+  off-host too (`witness_service.py` there, `witness_client.RemoteWitness` here), and public mode refuses
+  any witness that could sign from this process. Not yet run on a second real machine.
+- Since core v2.7.1 the authority writes used approvals to disk when its config has `state_path` (the Guardian
+  sets one for `authority='remote'`). Run your own `pass_service.py` with one too, in a folder only the
+  authority's account can write; without it a restart forgets which approvals were used.
 - v0.4.0 tests ran against a test-only stand-in for core `fortress`/`evidence`, and Docker was
   not available in the build environment. Run the full suite on your PC against your real core.

@@ -4,7 +4,8 @@ v2.4: shares fortress.canonical (L1); audit head can be witnessed externally (H1
 Superseded for new integrations by pipeline.ZeroGravity, which adds identity, policy, threat and honeytokens.
 """
 import base64, hashlib, json, sqlite3, threading, time, uuid
-from fortress import canonical as _fortress_canonical
+from fortress import (canonical as _fortress_canonical, witnessed_heads_match, witness_status, audit_result,
+                      AUDIT_VERIFIED, AUDIT_UNCHECKED, AUDIT_FAILED)
 from dataclasses import dataclass
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.exceptions import InvalidSignature
@@ -118,17 +119,23 @@ class HardenedGateway:
             rows=self.db.execute('SELECT count(*) FROM audit').fetchone()[0]
             last=self.db.execute('SELECT hash FROM audit ORDER BY id DESC LIMIT 1').fetchone()
         return {'seq':rows,'digest':last[0] if last else '0'*64}
-    def verify_audit(self,*,witness=None):
-        """Chain intact, and (H1) still contains the latest head the external witness signed."""
+    def audit_status(self,*,witness=None):
+        """v2.7.2: what verify_audit found and why (see fortress.Gateway.audit_status for the four answers).
+        With no witness configured there is nothing outside this process to compare with: 'unchecked'."""
         witness=witness or self.witness
         previous='0'*64; n=0; heads={}
         with self._lock:
             rows=self.db.execute('SELECT at,jti,status,previous,hash FROM audit ORDER BY id').fetchall()
         for at,jti,status,prev,h in rows:
-            if prev!=previous or digest([at,jti,status,prev])!=h:return False
+            if prev!=previous or digest([at,jti,status,prev])!=h:return audit_result(AUDIT_FAILED,'CHAIN_BROKEN')
             previous=h; n+=1; heads[n]=h
         if witness is not None:
-            seen=witness.latest()
-            if seen is None or seen['seq']>n or (seen['seq'] and heads.get(seen['seq'])!=seen['digest']):return False
-        return True
+            return witness_status(witness,n,heads)   # v2.7.0: every witnessed head, not only the newest
+        return audit_result(AUDIT_UNCHECKED,'CHAIN_INTACT_NO_WITNESS',n)
+    def verify_audit(self,*,witness=None):
+        """Chain intact, and (H1) still contains every head the external witness signed.
+        Unchanged from v2.0 for this laboratory gateway: with NO witness configured an intact chain still
+        returns True. audit_status() reports that case honestly as 'unchecked' (v2.7.2)."""
+        st=self.audit_status(witness=witness)
+        return st['status']==AUDIT_VERIFIED or st['reason']=='CHAIN_INTACT_NO_WITNESS'
     def close(self):self.db.close()

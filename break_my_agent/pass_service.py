@@ -56,9 +56,35 @@ class _Rules:
         self.owner_keys = {k: _pub_from_hex(v) for k, v in cfg.get('owner_keys', {}).items()}
         self.per_minute = int(cfg.get('per_session_per_minute', 60))
         self.revoked = set()
-        self.used_approvals = set()
+        # v2.7.1: with cfg['state_path'], used approvals are written to disk BEFORE the pass is issued, so a
+        # restarted authority still refuses them. Without it they live in memory only (unit tests): a restart
+        # inside an approval's 5-minute life would accept it again. Keep the file where only the authority's
+        # own account can write.
+        self.state_path = cfg.get('state_path')
+        self.used_approvals = self._load_used()
         self.recent = {}
         self.lock = threading.Lock()
+
+    def _load_used(self):
+        used = set()
+        if self.state_path and os.path.exists(self.state_path):
+            from consequence import APPROVAL_TTL
+            cutoff = self.clock() - 2 * APPROVAL_TTL                       # older ones can no longer be valid
+            keep = []
+            with open(self.state_path, encoding='utf-8') as handle:
+                for line in handle:
+                    pid, _, at = line.strip().partition(' ')
+                    if pid and at.lstrip('-').isdigit() and int(at) >= cutoff:
+                        used.add(pid); keep.append(f'{pid} {at}\n')
+            with open(self.state_path, 'w', encoding='utf-8') as handle:   # drop the expired ones
+                handle.writelines(keep); handle.flush(); os.fsync(handle.fileno())
+        return used
+
+    def _remember_used(self, pid, at):
+        if self.state_path:
+            with open(self.state_path, 'a', encoding='utf-8') as handle:
+                handle.write(f'{pid} {int(at)}\n'); handle.flush(); os.fsync(handle.fileno())
+        self.used_approvals.add(pid)
 
     def current(self):
         return {'key_id': self.inner.key_id, 'public_key': _pub_hex(self.inner.key.public_key())}
@@ -88,7 +114,9 @@ class _Rules:
                 raise AuthorityRefused('consequential action needs a valid owner approval')
             if p['pid'] in self.used_approvals:
                 raise AuthorityRefused('approval already used')
-            self.used_approvals.add(p['pid'])
+            if not isinstance(p['pid'], str) or not p['pid'] or len(p['pid']) > 64 or any(c.isspace() for c in p['pid']):
+                raise AuthorityRefused('approval id malformed')
+            self._remember_used(p['pid'], p['at'])                         # on disk first, then the pass
         q.append(now)
         self.recent[session] = q
         return self.inner.issue(agent=agent, principal=principal, session=session, action=action,
@@ -229,11 +257,16 @@ class RemotePassAuthority:
             self.process.join(5)
 
 
-def authority_config(*, tools, roots, consequential, owner_public_keys=None, per_session_per_minute=60):
-    """Build the JSON-safe config the authority process starts with."""
-    return {'tools': sorted(tools), 'roots': dict(roots), 'consequential': sorted(consequential),
-            'owner_keys': {k: _pub_hex(v) for k, v in (owner_public_keys or {}).items()},
-            'per_session_per_minute': per_session_per_minute}
+def authority_config(*, tools, roots, consequential, owner_public_keys=None, per_session_per_minute=60,
+                     state_path=None):
+    """Build the JSON-safe config the authority process starts with. state_path (v2.7.1): a file where used
+    approvals are kept, so they stay used across a restart."""
+    cfg = {'tools': sorted(tools), 'roots': dict(roots), 'consequential': sorted(consequential),
+           'owner_keys': {k: _pub_hex(v) for k, v in (owner_public_keys or {}).items()},
+           'per_session_per_minute': per_session_per_minute}
+    if state_path:
+        cfg['state_path'] = str(state_path)
+    return cfg
 
 
 def main(argv=None):
