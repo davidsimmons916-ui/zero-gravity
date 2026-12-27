@@ -20,6 +20,7 @@ the technique is fingerprinted, the threat score follows them).
 | v2.7.1 | **Gap test.** 500 attack cases against v2.7.0; 9 causes found and fixed. `GAP_REPORT.md`. | Built. Linux and Windows 11. |
 | v2.7.2 | **First run on Windows and real Docker**, and a named audit answer. On Windows 11: v2.7.1 682 passed with Docker 29.9.3 running, v2.7.2 689 passed with Docker closed, 0 failed either time. `audit_status()` tells "nothing witnessed yet" from tampering. | Built. Linux and Windows 11. |
 | v2.7.3 | **The Docker run, recorded.** Same code as v2.7.2, run with Docker Desktop open: 716 passed, 0 failed, all 27 sandbox tests against real Docker. The live demo locked a turned agent on the bait file. Documents only. | Built. Linux, Windows 11, real Docker. |
+| v2.7.4 | **Public release.** One time-dependent test fixed after GitHub's slower Windows machines failed it. No code change. | Built. Linux and Windows on GitHub Actions. |
 
 ## Next, in order
 

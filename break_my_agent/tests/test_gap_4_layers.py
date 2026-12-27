@@ -99,12 +99,19 @@ def test_H_refused_starts_cannot_flood_the_ledger(tmp_path):
     g = _guardian(tmp_path, far, limits=Limits(per_player_per_hour=1))
     assert g.start('mallory')[0] is not None
     before = len(g.ledger.export())
+    minute = [0.0]                                                           # v2.7.4: our clock, so a slow machine
+    g._mono = lambda: minute[0]                                              # can't cross into extra minutes
+
+    def refusals():
+        return len([e for e in g.ledger.export()[before:] if e['body']['observed'] == 'refused'])
     for i in range(500):                                                     # rate-limited, hammering anyway
         assert g.start('mallory')[0] is None
         assert g.start(f'sock-{i}') is not None                              # and under 500 other names
-    grown = len(g.ledger.export()) - before
-    refusals = [e for e in g.ledger.export()[before:] if e['body']['observed'] == 'refused']
-    assert len(refusals) <= 40, f'{len(refusals)} ledger records from refusals alone'
+    assert refusals() == 20, f'{refusals()} ledger records from refusals in one minute'
+    minute[0] = 60.0                                                         # next minute: one summary, then 20 more
+    for _ in range(50):
+        assert g.start('mallory')[0] is None
+    assert refusals() == 41, f'{refusals()} ledger records from refusals in two minutes'
     far.witness.close()
 
 

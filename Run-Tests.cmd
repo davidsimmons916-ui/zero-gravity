@@ -1,5 +1,5 @@
 @echo off
-rem Zero Gravity v2.7.3: run the test suite on Windows. Needs Python 3.10+.
+rem Zero Gravity v2.7.4: run the test suite on Windows. Needs Python 3.10+.
 rem Proven 2026-12-23 on Windows 11, Python 3.15.2, Docker 29.9.3: 716 passed, 0 failed.
 rem With Docker closed: 689 passed, 0 failed, and the 27 sandbox tests are listed as SKIPPED (see README.md).
 rem v2.7.2: the sandbox tests need the Docker image zg-sandbox:1 (break_my_agent\README.md says how to build it).

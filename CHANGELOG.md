@@ -1,5 +1,22 @@
 # Zero Gravity changelog
 
+## v2.7.4 (2026-12-27) - Public release
+
+**Why:** v2.7.3 passed on David's PC and on Linux, but failed one test on GitHub's Windows machines (690 passed,
+1 failed). `test_H_refused_starts_cannot_flood_the_ledger` sends 1,000 refused starts and expected at most 40 ledger
+records. The rule is 20 records per minute plus one summary. On a slow machine the test ran past a minute, a fresh
+allowance opened, and the count reached 41. **The limit worked as designed; the test depended on the machine's speed.**
+
+**Changed:** that test now runs on its own clock and is stricter: exactly 20 records in one minute, exactly 41 across
+two. **No other `.py` file changed.** `README.md`, `ROADMAP.md`, `Run-Tests.cmd` (comment line), `SHA256_CORE.json`.
+
+**Tested:** Linux, no Docker: 853 passed, 0 failed, 28 skipped, 16 marked. Windows and Linux on GitHub Actions: see
+the badge on this commit. Not re-run on David's PC or with Docker, because the code is the same as v2.7.3.
+
+**Rollback:** `Zero_Gravity_v2.7.3.zip`.
+
+**Grade: Epic (top), unchanged.** Legendary still needs the witness on a second real machine.
+
 ## v2.7.3 (2026-12-23) - The Docker run v2.7.2 still owed
 
 **Why:** v2.7.2 shipped saying "not yet run with Docker" because Docker Desktop was closed during its Windows

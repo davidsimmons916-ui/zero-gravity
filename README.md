@@ -2,7 +2,7 @@
 
 **An authorization boundary for AI agents.** Zero Gravity sits between an AI agent and the actions it can take, so that an agent that has been tricked (by a prompt injection, a poisoned file, a malicious web page or a hostile player) still cannot do what it was never authorized to do.
 
-> **Status: research prototype (v2.7.3).** Not a production release and not externally audited. Every claim below is backed by a test in this repository, on the platform named.
+> **Status: research prototype (v2.7.4).** Not a production release and not externally audited. Every claim below is backed by a test in this repository, on the platform named.
 
 ## The idea
 
@@ -23,7 +23,7 @@ On top of the core, a **threat monitor** recognizes attack attempts and responds
 
 ## Proven so far
 
-| Platform | Result (v2.7.3) |
+| Platform | Result (v2.7.3; v2.7.4 changes one test and documents only) |
 |---|---|
 | Linux, Python 3.13, no Docker | 853 passed, 0 failed, 28 skipped (27 need Docker, 1 is Windows-only), 16 marked |
 | Windows 11 (named pipes, SIDs), Python 3.15.2, real Docker 29.9.3 | 716 passed, 0 failed, 9 skipped, 16 marked |
